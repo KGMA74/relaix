@@ -19,7 +19,7 @@ automations on the phones act on them, from a REST API, a dashboard or an AI ass
 [![MCP](https://img.shields.io/badge/AI%20assistants-MCP-1b1a17)](#features)
 [![Docker image](https://img.shields.io/badge/image-ghcr.io%2Fkgma74%2Frelaix--server-2496ED?logo=docker&logoColor=white)](https://github.com/KGMA74/relaix-server/pkgs/container/relaix-server)
 
-[Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Protocol](docs/protocol.md) · [Hosted version](https://relaix.kgmadev.com)
+[Quick start](#quick-start) · [USSD](#ussd-not-only-sms) · [Features](#features) · [Architecture](#architecture) · [Protocol](docs/protocol.md) · [Hosted version](https://relaix.kgmadev.com)
 
 </div>
 
@@ -47,6 +47,29 @@ curl -X POST http://localhost:8080/api/v1/send \
   -H "Authorization: Bearer dev-api-key" -H "Content-Type: application/json" \
   -d '{"recipient": "+22670000000", "body": "Hello from Relaix"}'
 ```
+
+## USSD, not only SMS
+
+The phones also dial USSD codes, so whatever a SIM can do from its keypad (check a balance, buy a bundle, use a
+mobile money menu) becomes an API call:
+
+```sh
+curl -X POST http://localhost:8080/api/v1/ussd \
+  -H "Authorization: Bearer dev-api-key" -H "Content-Type: application/json" \
+  -d '{"deviceId": "<phone id>", "code": "*144#", "replies": ["1"]}'
+```
+
+- **The network's answer comes back** on the job, on its signed webhook and on the live stream.
+- **Menus are answered for you**: `replies` are typed in order into the screens the code opens, once the accessibility
+  service is switched on in the app.
+- **PINs stay on the phone**: write `{pin}` and the phone fills it in from its own vault, only for the codes approved
+  there. A code marked `sensitive` is hidden from the history, and wiped once the job is over.
+- **From anywhere**: the API, the dashboard, an automation on the phone or an AI assistant.
+
+Codes and menus differ from one operator to the next: try yours on the phone first. Details in
+[protocol.md §10](docs/protocol.md#10-ussd-and-received-sms).
+
+## Hosted version
 
 Rather not run it yourself? A hosted version runs at <https://relaix.kgmadev.com>, signed in with
 [Thil](https://account.kgmadev.com).
@@ -78,10 +101,7 @@ named SIM on a dual-SIM handset — reporting results back.
 - **Rules per device and per SIM** — availability hours, accepted countries, a number
   pattern, and send caps per hour and per day, edited from the dashboard, the phone or an
   assistant, and enforced by the scheduler. See [protocol.md §9](docs/protocol.md#9-device-rules).
-- **USSD** — a code runs on a named phone and SIM; the network's answer comes back on the
-  job, its webhook and the live stream. A code carrying a PIN can be marked `sensitive`:
-  never shown, wiped once done. `replies` are typed into the menus the code opens, through an
-  accessibility service the user switches on (`ussd_menu`).
+- **USSD** — codes run on a named phone and SIM, menus included. See [USSD, not only SMS](#ussd-not-only-sms).
 - **Received SMS** — a phone forwards the SMS its rules name (e.g. `OrangeMoney`), kept until
   the server has them; listed by `GET /api/v1/inbox` and posted to a signed webhook.
   See [protocol.md §10](docs/protocol.md#10-ussd-and-received-sms).
