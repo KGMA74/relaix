@@ -1,22 +1,67 @@
-# Relaix
+<div align="center">
 
-A self-hosted gateway that turns your Android phones into SMS and USSD nodes: send SMS, run
-USSD codes (balances, bundles, mobile-money transfers), read the SMS the phones receive, and
-let automations on the phones act on them — managed by a lightweight Go control plane over
-gRPC, from a dashboard, a REST API or an AI assistant.
+# relaix
 
-Rather not run it yourself? A hosted version runs at <https://relaix.kgmadev.com>.
+**Your Android phones, as an SMS and USSD gateway you run yourself.**
+
+Send SMS, run USSD codes (balances, bundles, mobile money), read the SMS your phones receive and let
+automations on the phones act on them, from a REST API, a dashboard or an AI assistant.
+
+[![Server CI](https://github.com/KGMA74/relaix-server/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KGMA74/relaix-server/actions/workflows/ci.yml)
+[![Android CI](https://github.com/KGMA74/relaix-agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KGMA74/relaix-agent/actions/workflows/ci.yml)
+[![Android app](https://img.shields.io/github/v/release/KGMA74/relaix-agent?label=android%20app&color=1d6b45)](https://github.com/KGMA74/relaix-agent/releases/latest)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5a8a)](LICENSE)
+<br/>
+[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://github.com/KGMA74/relaix-server/blob/main/go.mod)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](https://github.com/KGMA74/relaix-agent)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white)](https://github.com/KGMA74/relaix-agent)
+[![gRPC](https://img.shields.io/badge/contract-gRPC%20%2B%20protobuf-244c5a)](proto/smsgateway/v1)
+[![MCP](https://img.shields.io/badge/AI%20assistants-MCP-1b1a17)](#features)
+[![Docker image](https://img.shields.io/badge/image-ghcr.io%2Fkgma74%2Frelaix--server-2496ED?logo=docker&logoColor=white)](https://github.com/KGMA74/relaix-server/pkgs/container/relaix-server)
+
+[Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Protocol](docs/protocol.md) · [Hosted version](https://relaix.kgmadev.com)
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/architecture-dark.svg">
+  <img alt="Relaix architecture: your application, the dashboard and AI assistants call gatewayd over REST and MCP; the scheduler picks a ready phone; the hub pushes the job down the gRPC stream the phone opened; the phone sends the SMS through its SIM; results and received SMS come back up the stream; signed webhooks go back to your application." src="docs/img/architecture-light.svg" width="100%">
+</picture>
+
+## Quick start
+
+```sh
+git clone --recurse-submodules https://github.com/KGMA74/relaix.git
+cd relaix
+docker compose up --build        # Postgres + gatewayd, dashboard included
+```
+
+1. Open the dashboard at <http://localhost:8080/ui> and sign in with `RELAIX_API_KEY` (`dev-api-key` unless your
+   `.env` sets one; see `.env.example`).
+2. Install the [Android app](https://github.com/KGMA74/relaix-agent/releases/latest) on a phone with a SIM, then
+   **Appareils → Ajouter un téléphone** and scan the QR code.
+3. Send your first SMS:
+
+```sh
+curl -X POST http://localhost:8080/api/v1/send \
+  -H "Authorization: Bearer dev-api-key" -H "Content-Type: application/json" \
+  -d '{"recipient": "+22670000000", "body": "Hello from Relaix"}'
+```
+
+Rather not run it yourself? A hosted version runs at <https://relaix.kgmadev.com>, signed in with
+[Thil](https://account.kgmadev.com).
 
 ## Status
 
 **Working end to end, single instance — not yet hardened for production.**
 
-`docker compose up --build` brings up Postgres and `gatewayd`; the operator dashboard is at
-<http://localhost:8080/ui>. An Android phone running the agent enrolls by scanning a QR code
+An Android phone running the agent enrolls by scanning a QR code
 from the dashboard, holds its gRPC stream open, and carries out the jobs it is handed — from a
 named SIM on a dual-SIM handset — reporting results back.
 
-What exists today:
+<a id="features"></a>
+
+### Features
 
 - **REST API, under `/api/v1`** — `POST /api/v1/send` (one or many recipients, queued or
   immediate, scheduled, expiring, pinned to a device or SIM), `POST /api/v1/ussd`, job history
@@ -68,40 +113,22 @@ self-hosted gateway has a single shared key.
 
 ## Architecture
 
-Relaix borrows the shape of the Kubernetes control plane. A Go server holds the registry
-of known devices, receives heartbeats, and schedules work; each Android phone runs an agent
-that dials out and holds an open gRPC bidirectional stream. Because phones sit behind
-carrier NAT and are never reachable from the internet, the device always initiates the
-connection and the server pushes jobs down the stream it already has.
+Relaix borrows the shape of the Kubernetes control plane. A Go server, `gatewayd`, holds the registry of known
+devices, receives heartbeats and schedules work; each Android phone runs an agent that dials out and holds an open
+gRPC bidirectional stream. Phones sit behind carrier NAT and are never reachable from the internet, so the device
+always opens the connection and the server pushes jobs down the stream it already has. The drawing at the top of
+this page follows one message from your application to a phone and back.
 
-```mermaid
-flowchart LR
-    APP["Your application<br/>REST client"] -->|1. POST /api/v1/send| API
-    OP["Operator<br/>dashboard /ui"] -->|send, history, devices| API
-
-    subgraph CP["gatewayd — Go control plane"]
-        API["REST API"] --> SCH["Scheduler<br/>tick loop"]
-        SCH --> HUB["Hub<br/>actor goroutine"]
-        HUB --- GRPC["gRPC server"]
-        CB["Callback watcher"]
-    end
-
-    PHONE["Android agent<br/>phone A, B…"] ==>|2. dials out, holds<br/>a bidi stream| GRPC
-    GRPC ==>|3. job pushed down<br/>the open stream| PHONE
-    PHONE -->|4. SMS through<br/>the SIM| NET(["Carrier network"])
-    PHONE ==>|5. ack, result,<br/>heartbeats| GRPC
-    CB -->|6. signed webhook<br/>HMAC| APP
-
-    CP --- DB[("PostgreSQL")]
-
-    classDef core fill:#1B1A17,stroke:#9C978C,stroke-width:2px,color:#fff
-    classDef agent fill:#064E3B,stroke:#34D399,color:#fff
-    class API,SCH,HUB,GRPC,CB,DB core
-    class PHONE agent
-```
-
-Phones sit behind carrier NAT, so arrows 2 and 3 run over the one connection the phone
-opened: the server never dials a device.
+| Piece | Role |
+| --- | --- |
+| **REST API** (`/api/v1`) | Send, USSD, history with keyset paging, received SMS, devices and their rules, live events (SSE). |
+| **MCP server** (`/mcp`) | The same API as tools for AI assistants, with the caller's key, permissions and caps. |
+| **Scheduler** | A 1 s tick: picks a ready phone and SIM for each job, within each phone's hours, countries and send caps. |
+| **Hub** | One actor goroutine owns the registry of connected phones: liveness, health, and a breaker that sets aside a phone whose SMS fail one after another, then tries it again with one job at a time. |
+| **gRPC server** | One bidirectional stream per phone: jobs down; acks, results, heartbeats and received SMS up. |
+| **Callback watcher** | Posts signed webhooks (HMAC-SHA256) and retries them until acknowledged. |
+| **PostgreSQL** | Jobs and their timeline, devices and rules, received SMS, accounts and keys. |
+| **Android agent** | Sends SMS and dials USSD codes from a named SIM, runs automations on received SMS, keeps PINs in its own vault. |
 
 Full write-up, including the gRPC-vs-WebSocket decision and the known limitations:
 **[docs/architecture.md](docs/architecture.md)**.
