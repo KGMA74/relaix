@@ -251,8 +251,8 @@ a tunnel often leaves a socket that looks fine for minutes.
 
 | Field | Type | Purpose |
 | --- | --- | --- |
-| `battery_level` | `int32` | 0–100. A phone below a threshold is deprioritized; sending SMS on a dying battery risks the agent being killed mid-job. |
-| `is_charging` | `bool` | A charging phone at 15% is fine; an unplugged one at 15% is not. The pair is more informative than the level alone. |
+| `battery_level` | `int32` | 0–100. Unplugged under 15, a phone is only used when no other can send. Unplugged at 5 or less, it takes no work: the agent could be killed mid-job. |
+| `is_charging` | `bool` | A charging phone at 4% works; an unplugged one at 4% does not. The pair is more informative than the level alone. |
 | `signal_strength` | `int32` | Normalized 0–4 — see §3. Level 0 means the device cannot send and must be excluded from the ready set. |
 | `network_type` | `string` | e.g. `LTE`, `NR`, `GSM`. Diagnostic context for the signal level. |
 | `sim_ready` | `bool` | Whether the SIM is present and unlocked. A phone can be perfectly healthy and still have no usable SIM. |
